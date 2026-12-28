@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Méningite – tableau de bord / dashboard</title>
+
+<!-- =====================================================================
+     PARTIE 1 : LE STYLE (CSS) – couleurs, polices, disposition
+     ===================================================================== -->
+<style>
+/* Les couleurs sont rangées dans des « variables » : on les change ici une seule fois */
+:root{--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--bg:#f7f8fa;--card:#fff;
+      --acc:#1f4e79;--cas:#2E7D32;--deces:#C62828;--alerte:#d97706}
+*{box-sizing:border-box}
+body{margin:0;font-family:Roboto,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:14px}
+header{background:var(--acc);color:#fff;padding:14px 22px;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600}
+header span{opacity:.85;font-size:12.5px}
+.wrap{padding:16px 22px;max-width:1400px;margin:auto}
+
+/* Barre de filtres */
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:14px}
+.filters label{display:flex;flex-direction:column;font-size:11.5px;color:var(--mut);gap:4px}
+select,input{font:inherit;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;min-width:140px}
+
+/* Cartes des indicateurs (KPI) : 4 colonnes de même largeur */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi .v{font-size:26px;font-weight:600}
+.kpi .t{font-size:12px;color:var(--mut)}
+
+/* Grille principale : 2 colonnes (la 1re un peu plus large) */
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card h2{font-size:14px;margin:0 0 8px;font-weight:600}
+
+/* Tableau */
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--mut);font-weight:500;border-bottom:1px solid var(--line);padding:6px;position:sticky;top:0;background:#fff}
+td{padding:6px;border-bottom:1px solid #f1f2f4}
+td.n,th.n{text-align:right}
+tr.row{cursor:pointer} tr.row:hover{background:#f3f6fa} tr.sel{background:#e8f0fa}
+.tb{max-height:360px;overflow:auto}
+.mut{color:var(--mut)}
+.legend{font-size:11.5px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+/* Navigation entre les pages (onglets) */
+nav.tabs{background:#fff;border-bottom:1px solid var(--line);padding:0 22px;display:flex;gap:4px;position:sticky;top:0;z-index:10;overflow-x:auto}
+nav.tabs button{font:inherit;font-size:13.5px;background:none;border:none;border-bottom:3px solid transparent;padding:11px 14px;color:var(--mut);cursor:pointer;white-space:nowrap}
+nav.tabs button:hover{color:var(--ink)}
+nav.tabs button.on{color:var(--acc);border-bottom-color:var(--acc);font-weight:600}
+/* Une page n'est visible que si elle a la classe « on » */
+.page{display:none}
+.page.on{display:block}
+.kpis.k3{grid-template-columns:repeat(3,1fr)}
+.apropos p,.apropos li{line-height:1.55;max-width:900px}
+/* Bouton de langue FR | EN, à droite du bandeau */
+.lang{margin-left:auto;display:flex;border:1px solid rgba(255,255,255,.5);border-radius:6px;overflow:hidden}
+.lang button{font:inherit;font-size:12px;font-weight:600;background:none;border:none;color:#fff;padding:4px 10px;cursor:pointer;opacity:.75}
+.lang button.on{background:#fff;color:var(--acc);opacity:1}
+footer{font-size:11.5px;color:var(--mut);padding:10px 22px 24px;max-width:1400px;margin:auto}
+
+/* Sur un téléphone : une seule colonne */
+@media (max-width:800px){.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+
+<body>
+<!-- =====================================================================
+     PARTIE 2 : LA STRUCTURE (HTML)
+     Bilingue : chaque texte fixe porte data-t="clé". Le JavaScript y écrit
+     la traduction de la langue choisie (dictionnaire TEXTES, partie 4).
+     ===================================================================== -->
+<header>
+  <h1 data-t="titre">Méningite – situation épidémiologique</h1>
+  <span data-t="sous_titre">CCOUSP/SDLEP · données fictives de démonstration</span>
+  <div class="lang" role="group" aria-label="Langue / Language">
+    <button data-lang="fr" class="on">FR</button>
+    <button data-lang="en">EN</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button data-page="synthese" class="on" data-t="onglet_synthese">Vue d'ensemble</button>
+  <button data-page="districts" data-t="onglet_districts">Districts</button>
+  <button data-page="labo" data-t="onglet_labo">Laboratoire</button>
+  <button data-page="apropos" data-t="onglet_apropos">À propos</button>
+</nav>
+
+<div class="wrap">
+  <div class="filters">
+    <label><span data-t="f_debut">De la semaine</span><select id="f_debut"></select></label>
+    <label><span data-t="f_fin">À la semaine</span><select id="f_fin"></select></label>
+    <label><span data-t="f_region">Région</span><select id="f_region"><option value="" data-t="toutes">Toutes</option></select></label>
+    <label><span data-t="f_sexe">Sexe</span><select id="f_sexe">
+      <option value="" data-t="tous">Tous</option><option value="F" data-t="feminin">Féminin</option><option value="M" data-t="masculin">Masculin</option>
+    </select></label>
+  </div>
+
+  <!-- ============ PAGE 1 : VUE D'ENSEMBLE ============ -->
+  <section class="page on" id="synthese">
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="k_cas" style="color:var(--cas)">–</div><div class="t" data-t="kpi_cas">Cas suspects</div></div>
+      <div class="kpi"><div class="v" id="k_deces" style="color:var(--deces)">–</div><div class="t" data-t="kpi_deces">Décès</div></div>
+      <div class="kpi"><div class="v" id="k_letalite">–</div><div class="t" data-t="kpi_letalite">Létalité</div></div>
+      <div class="kpi"><div class="v" id="k_positivite">–</div><div class="t" data-t="kpi_positivite">Taux de positivité (positifs / LCR prélevés)</div></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <h2 data-t="titre_courbe">Courbe épidémique</h2>
+      <div id="courbe"></div>
+      <div class="legend"><i style="background:var(--cas)"></i><span data-t="kpi_cas">Cas suspects</span><i style="background:var(--deces)"></i><span data-t="kpi_deces">Décès</span></div>
+    </div>
+    <div class="card"><h2 data-t="titre_ages">Cas par classe d'âge</h2><div id="ages"></div></div>
+  </section>
+
+  <!-- ============ PAGE 2 : DISTRICTS ============ -->
+  <section class="page" id="districts">
+    <div class="grid">
+      <div class="card"><h2 data-t="titre_districts">Cas par district (cliquer sur une ligne)</h2>
+        <div class="tb"><table>
+          <thead><tr><th data-t="col_region">Région</th><th data-t="col_district">District</th><th class="n" data-t="col_cas">Cas</th>
+                     <th class="n" data-t="kpi_deces">Décès</th><th class="n" data-t="kpi_letalite">Létalité</th></tr></thead>
+          <tbody id="tableau"></tbody>
+        </table></div>
+      </div>
+      <div class="card" id="detail"></div>
+    </div>
+  </section>
+
+  <!-- ============ PAGE 3 : LABORATOIRE ============ -->
+  <section class="page" id="labo">
+    <div class="kpis k3">
+      <div class="kpi"><div class="v" id="l_preleves">–</div><div class="t" data-t="lcr_preleves">LCR prélevés</div></div>
+      <div class="kpi"><div class="v" id="l_positifs" style="color:var(--deces)">–</div><div class="t" data-t="lcr_positifs">LCR positifs</div></div>
+      <div class="kpi"><div class="v" id="l_taux">–</div><div class="t" data-t="taux_positivite">Taux de positivité</div></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h2 data-t="titre_germes">Germes identifiés</h2><div id="germes"></div></div>
+      <div class="card"><h2 data-t="titre_labo_regions">Prélèvement et positivité par région</h2>
+        <div class="tb"><table>
+          <thead><tr><th data-t="col_region">Région</th><th class="n" data-t="col_cas">Cas</th><th class="n" data-t="col_preleves">Prélevés</th>
+                     <th class="n" data-t="col_pct_preleves">% prélevés</th><th class="n" data-t="col_positifs">Positifs</th><th class="n" data-t="col_positivite">Positivité</th></tr></thead>
+          <tbody id="labo_regions"></tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PAGE 4 : À PROPOS ============ -->
+  <section class="page apropos" id="apropos">
+    <div class="card">
+      <h2 data-t="titre_apropos">Définitions et sources</h2>
+      <ul>
+        <li data-t="def_cas"></li>
+        <li data-t="def_letalite"></li>
+        <li data-t="def_positivite"></li>
+      </ul>
+      <p data-t="source"></p>
+      <p class="mut" data-t="note_filtres"></p>
+    </div>
+  </section>
+</div>
+
+<footer data-t="pied">Données fictives générées pour la formation.</footer>
+
+<!-- =====================================================================
+     PARTIE 3 : LES DONNÉES (JSON) – insérées par le script R
+     ===================================================================== -->
+<script id="donnees" type="application/json">{"semaines":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50],"regions":["Adamaoua","Centre","Est","Extreme-Nord","Littoral","Nord","Nord-Ouest","Ouest","Sud","Sud-Ouest"],"cas":[{"se":1,"region":"Nord","district":"Garoua 1","sexe":"F","age":6,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":1,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":55,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":1,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":1,"region":"Extreme-Nord","district":"Mokolo","sexe":"M","age":27,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":1,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":21,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":2,"region":"Centre","district":"Bafia","sexe":"M","age":23,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Ouest","district":"Bafoussam","sexe":"F","age":26,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Centre","district":"Cite Verte","sexe":"M","age":42,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Centre","district":"Bafia","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Sud","district":"Ebolowa","sexe":"F","age":46,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Centre","district":"Cite Verte","sexe":"F","age":19,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Centre","district":"Bafia","sexe":"M","age":12,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":2,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Ouest","district":"Foumban","sexe":"F","age":22,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":12,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":67,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Ouest","district":"Foumban","sexe":"M","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":3,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":25,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":4,"region":"Ouest","district":"Bafoussam","sexe":"F","age":26,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Centre","district":"Mfou","sexe":"M","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Centre","district":"Cite Verte","sexe":"M","age":67,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Nord","district":"Garoua 1","sexe":"F","age":3,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Centre","district":"Mfou","sexe":"M","age":60,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Est","district":"Bertoua","sexe":"M","age":7,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Centre","district":"Mfou","sexe":"M","age":32,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":5,"region":"Est","district":"Belabo","sexe":"M","age":13,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":6,"region":"Centre","district":"Mfou","sexe":"M","age":39,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":6,"region":"Nord","district":"Garoua 1","sexe":"M","age":17,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":6,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":17,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":6,"region":"Centre","district":"Mfou","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":6,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":69,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":6,"region":"Est","district":"Belabo","sexe":"F","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":6,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":6,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":7,"region":"Extreme-Nord","district":"Mokolo","sexe":"F","age":25,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":7,"region":"Centre","district":"Cite Verte","sexe":"F","age":19,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":7,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":59,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":8,"region":"Sud-Ouest","district":"Buea","sexe":"M","age":15,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":8,"region":"Centre","district":"Mfou","sexe":"F","age":40,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":8,"region":"Sud-Ouest","district":"Buea","sexe":"M","age":4,"preleve":true,"positif":true,"germe":"H. influenzae b","deces":false},{"se":8,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":4,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":8,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":32,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":8,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":21,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":9,"region":"Centre","district":"Cite Verte","sexe":"F","age":15,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":9,"region":"Est","district":"Bertoua","sexe":"F","age":9,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":9,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":3,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":9,"region":"Est","district":"Bertoua","sexe":"F","age":17,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":9,"region":"Centre","district":"Bafia","sexe":"F","age":19,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":10,"region":"Est","district":"Bertoua","sexe":"M","age":15,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":10,"region":"Littoral","district":"Deido","sexe":"M","age":4,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":10,"region":"Nord-Ouest","district":"Bamenda","sexe":"F","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Est","district":"Bertoua","sexe":"M","age":4,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Ouest","district":"Bafoussam","sexe":"F","age":47,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Centre","district":"Bafia","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Ouest","district":"Bafoussam","sexe":"F","age":67,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Est","district":"Belabo","sexe":"F","age":6,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Sud","district":"Ebolowa","sexe":"M","age":13,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Centre","district":"Bafia","sexe":"M","age":27,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":11,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":12,"region":"Est","district":"Belabo","sexe":"F","age":1,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":12,"region":"Centre","district":"Bafia","sexe":"M","age":29,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":12,"region":"Nord","district":"Garoua 1","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":12,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":33,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":12,"region":"Nord","district":"Garoua 1","sexe":"F","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":12,"region":"Nord","district":"Garoua 1","sexe":"F","age":62,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Centre","district":"Bafia","sexe":"F","age":25,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Centre","district":"Mfou","sexe":"F","age":13,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":13,"region":"Est","district":"Belabo","sexe":"M","age":1,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Nord","district":"Garoua 1","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Nord","district":"Garoua 2","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Ouest","district":"Bafoussam","sexe":"M","age":17,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":13,"region":"Est","district":"Bertoua","sexe":"F","age":21,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":42,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":13,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":21,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Centre","district":"Mfou","sexe":"F","age":33,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Nord","district":"Garoua 1","sexe":"M","age":10,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Centre","district":"Cite Verte","sexe":"M","age":13,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":14,"region":"Centre","district":"Mfou","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":16,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Centre","district":"Bafia","sexe":"M","age":15,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Est","district":"Bertoua","sexe":"M","age":19,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Nord","district":"Garoua 1","sexe":"M","age":30,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":14,"region":"Centre","district":"Mfou","sexe":"M","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Ouest","district":"Foumban","sexe":"F","age":37,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Bafia","sexe":"M","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Est","district":"Bertoua","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Mfou","sexe":"F","age":43,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Cite Verte","sexe":"M","age":28,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Bafia","sexe":"M","age":55,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Bafia","sexe":"M","age":24,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Cite Verte","sexe":"F","age":6,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":15,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":43,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":15,"region":"Centre","district":"Mfou","sexe":"F","age":26,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":16,"region":"Extreme-Nord","district":"Mokolo","sexe":"M","age":29,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":16,"region":"Nord","district":"Garoua 2","sexe":"F","age":26,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":16,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":16,"region":"Est","district":"Bertoua","sexe":"M","age":28,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":16,"region":"Centre","district":"Cite Verte","sexe":"F","age":25,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Nord","district":"Garoua 2","sexe":"F","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Sud","district":"Ebolowa","sexe":"M","age":8,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":17,"region":"Centre","district":"Mfou","sexe":"F","age":68,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Centre","district":"Mfou","sexe":"F","age":41,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Est","district":"Bertoua","sexe":"F","age":38,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Nord-Ouest","district":"Bamenda","sexe":"M","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Centre","district":"Mfou","sexe":"M","age":13,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":0,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":17,"region":"Ouest","district":"Foumban","sexe":"M","age":13,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":18,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":13,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":18,"region":"Nord","district":"Garoua 2","sexe":"M","age":28,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":18,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":3,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":19,"region":"Nord","district":"Garoua 2","sexe":"F","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":19,"region":"Centre","district":"Mfou","sexe":"M","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":19,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Centre","district":"Cite Verte","sexe":"M","age":22,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Sud","district":"Ebolowa","sexe":"M","age":35,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Centre","district":"Mfou","sexe":"M","age":57,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Centre","district":"Mfou","sexe":"F","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Centre","district":"Mfou","sexe":"M","age":11,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Est","district":"Bertoua","sexe":"F","age":57,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":45,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":20,"region":"Centre","district":"Cite Verte","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":21,"region":"Sud","district":"Ebolowa","sexe":"F","age":63,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":21,"region":"Centre","district":"Bafia","sexe":"M","age":13,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":21,"region":"Centre","district":"Mfou","sexe":"F","age":56,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":21,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":21,"region":"Est","district":"Belabo","sexe":"F","age":1,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":21,"region":"Centre","district":"Cite Verte","sexe":"M","age":1,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":22,"region":"Ouest","district":"Bafoussam","sexe":"M","age":38,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":22,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":13,"preleve":true,"positif":true,"germe":"H. influenzae b","deces":false},{"se":22,"region":"Centre","district":"Cite Verte","sexe":"M","age":16,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":23,"region":"Centre","district":"Cite Verte","sexe":"F","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":23,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":10,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":23,"region":"Centre","district":"Cite Verte","sexe":"F","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":23,"region":"Centre","district":"Mfou","sexe":"F","age":23,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":24,"region":"Est","district":"Belabo","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":24,"region":"Centre","district":"Bafia","sexe":"F","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":24,"region":"Ouest","district":"Foumban","sexe":"M","age":68,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":25,"region":"Est","district":"Belabo","sexe":"F","age":29,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":25,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":25,"region":"Centre","district":"Bafia","sexe":"F","age":47,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":25,"region":"Est","district":"Belabo","sexe":"F","age":11,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":25,"region":"Littoral","district":"Nkongsamba","sexe":"F","age":12,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":25,"region":"Nord-Ouest","district":"Bamenda","sexe":"M","age":36,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":25,"region":"Centre","district":"Mfou","sexe":"M","age":0,"preleve":true,"positif":true,"germe":"Autre germe","deces":true},{"se":26,"region":"Centre","district":"Cite Verte","sexe":"F","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":26,"region":"Est","district":"Belabo","sexe":"F","age":66,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":27,"region":"Ouest","district":"Bafoussam","sexe":"M","age":7,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":27,"region":"Nord","district":"Garoua 2","sexe":"M","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":27,"region":"Nord","district":"Garoua 2","sexe":"M","age":7,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Centre","district":"Bafia","sexe":"F","age":15,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Centre","district":"Mfou","sexe":"F","age":17,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Centre","district":"Cite Verte","sexe":"M","age":10,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Nord","district":"Garoua 2","sexe":"F","age":10,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Nord","district":"Garoua 2","sexe":"M","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":28,"region":"Nord","district":"Garoua 2","sexe":"M","age":2,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":20,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Centre","district":"Cite Verte","sexe":"M","age":64,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Centre","district":"Cite Verte","sexe":"M","age":69,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Centre","district":"Mfou","sexe":"M","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":21,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Ouest","district":"Foumban","sexe":"M","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":29,"region":"Est","district":"Belabo","sexe":"F","age":14,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":30,"region":"Littoral","district":"Nkongsamba","sexe":"M","age":10,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":30,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":31,"region":"Centre","district":"Cite Verte","sexe":"M","age":7,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":31,"region":"Est","district":"Bertoua","sexe":"F","age":68,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":31,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":31,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":31,"region":"Centre","district":"Bafia","sexe":"M","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":31,"region":"Nord","district":"Garoua 2","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":31,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":32,"region":"Nord","district":"Garoua 2","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":32,"region":"Nord","district":"Garoua 2","sexe":"F","age":14,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":32,"region":"Centre","district":"Cite Verte","sexe":"F","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":32,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":9,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":32,"region":"Centre","district":"Bafia","sexe":"F","age":41,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":32,"region":"Sud-Ouest","district":"Buea","sexe":"F","age":27,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":33,"region":"Centre","district":"Cite Verte","sexe":"M","age":45,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":33,"region":"Sud","district":"Ebolowa","sexe":"M","age":60,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":33,"region":"Nord","district":"Garoua 1","sexe":"M","age":53,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":33,"region":"Centre","district":"Bafia","sexe":"M","age":13,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":33,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":0,"preleve":true,"positif":true,"germe":"H. influenzae b","deces":false},{"se":34,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":51,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":34,"region":"Centre","district":"Bafia","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":34,"region":"Ouest","district":"Bafoussam","sexe":"M","age":11,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":34,"region":"Centre","district":"Bafia","sexe":"M","age":4,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":34,"region":"Ouest","district":"Foumban","sexe":"M","age":4,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":63,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Centre","district":"Mfou","sexe":"F","age":14,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Centre","district":"Mfou","sexe":"F","age":14,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Centre","district":"Bafia","sexe":"M","age":3,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Est","district":"Bertoua","sexe":"F","age":37,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Est","district":"Bertoua","sexe":"F","age":4,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Est","district":"Bertoua","sexe":"M","age":2,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Est","district":"Bertoua","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":35,"region":"Centre","district":"Cite Verte","sexe":"F","age":20,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":36,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":6,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":36,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":36,"region":"Sud","district":"Ebolowa","sexe":"F","age":10,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":36,"region":"Nord","district":"Garoua 1","sexe":"F","age":9,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":36,"region":"Est","district":"Belabo","sexe":"M","age":3,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":11,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Littoral","district":"Edea","sexe":"F","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Centre","district":"Cite Verte","sexe":"M","age":43,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Sud","district":"Ebolowa","sexe":"F","age":59,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Est","district":"Belabo","sexe":"M","age":20,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Nord","district":"Garoua 2","sexe":"F","age":8,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":37,"region":"Nord-Ouest","district":"Bamenda","sexe":"F","age":62,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":37,"region":"Nord","district":"Garoua 1","sexe":"M","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":49,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Nord","district":"Garoua 1","sexe":"F","age":28,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Centre","district":"Cite Verte","sexe":"M","age":54,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Littoral","district":"Deido","sexe":"M","age":4,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Centre","district":"Bafia","sexe":"M","age":3,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":57,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":38,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":9,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":38,"region":"Centre","district":"Mfou","sexe":"F","age":28,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":39,"region":"Nord","district":"Garoua 2","sexe":"M","age":0,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":39,"region":"Nord","district":"Garoua 1","sexe":"M","age":35,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":39,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":17,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":39,"region":"Centre","district":"Mfou","sexe":"F","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":39,"region":"Littoral","district":"Deido","sexe":"F","age":25,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":39,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":4,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":40,"region":"Centre","district":"Mfou","sexe":"M","age":11,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Centre","district":"Mfou","sexe":"M","age":38,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":56,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":57,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":38,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Sud-Ouest","district":"Buea","sexe":"F","age":53,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Nord","district":"Garoua 1","sexe":"M","age":30,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":6,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Nord","district":"Garoua 1","sexe":"M","age":29,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Sud","district":"Ebolowa","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":40,"region":"Centre","district":"Cite Verte","sexe":"F","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":41,"region":"Nord","district":"Garoua 1","sexe":"F","age":27,"preleve":true,"positif":true,"germe":"Autre germe","deces":true},{"se":41,"region":"Ouest","district":"Foumban","sexe":"F","age":59,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":41,"region":"Centre","district":"Bafia","sexe":"F","age":27,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":41,"region":"Centre","district":"Bafia","sexe":"M","age":31,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":41,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":14,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":41,"region":"Centre","district":"Cite Verte","sexe":"F","age":66,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":41,"region":"Est","district":"Belabo","sexe":"M","age":39,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":42,"region":"Centre","district":"Mfou","sexe":"M","age":12,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":42,"region":"Est","district":"Belabo","sexe":"M","age":23,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":42,"region":"Sud","district":"Ebolowa","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":43,"region":"Est","district":"Belabo","sexe":"M","age":55,"preleve":false,"positif":false,"germe":null,"deces":true},{"se":43,"region":"Nord","district":"Garoua 2","sexe":"M","age":9,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":43,"region":"Nord","district":"Garoua 2","sexe":"F","age":18,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":43,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":13,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":43,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":8,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":43,"region":"Centre","district":"Mvog-Ada","sexe":"M","age":23,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":43,"region":"Centre","district":"Mfou","sexe":"F","age":3,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":44,"region":"Est","district":"Belabo","sexe":"M","age":28,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":44,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"F","age":13,"preleve":true,"positif":true,"germe":"Autre germe","deces":false},{"se":44,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":38,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":44,"region":"Centre","district":"Cite Verte","sexe":"M","age":14,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":44,"region":"Centre","district":"Mfou","sexe":"M","age":11,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":44,"region":"Centre","district":"Cite Verte","sexe":"F","age":12,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":44,"region":"Littoral","district":"Edea","sexe":"M","age":9,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":44,"region":"Nord","district":"Garoua 1","sexe":"F","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":44,"region":"Nord","district":"Garoua 2","sexe":"M","age":13,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":45,"region":"Est","district":"Belabo","sexe":"M","age":54,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":45,"region":"Est","district":"Belabo","sexe":"M","age":9,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":45,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":10,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":45,"region":"Est","district":"Belabo","sexe":"F","age":2,"preleve":true,"positif":false,"germe":null,"deces":true},{"se":45,"region":"Ouest","district":"Foumban","sexe":"M","age":5,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":46,"region":"Centre","district":"Cite Verte","sexe":"M","age":35,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":46,"region":"Ouest","district":"Foumban","sexe":"M","age":13,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":46,"region":"Centre","district":"Mvog-Ada","sexe":"F","age":37,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":46,"region":"Est","district":"Belabo","sexe":"M","age":59,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":47,"region":"Ouest","district":"Foumban","sexe":"M","age":20,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":47,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":59,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":47,"region":"Sud","district":"Ebolowa","sexe":"F","age":54,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":47,"region":"Sud","district":"Ebolowa","sexe":"M","age":2,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":47,"region":"Nord-Ouest","district":"Bamenda","sexe":"M","age":9,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":48,"region":"Est","district":"Belabo","sexe":"M","age":64,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":48,"region":"Sud-Ouest","district":"Buea","sexe":"M","age":52,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":48,"region":"Centre","district":"Bafia","sexe":"M","age":12,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":48,"region":"Centre","district":"Biyem-Assi","sexe":"M","age":14,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":48,"region":"Centre","district":"Cite Verte","sexe":"M","age":1,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":49,"region":"Nord","district":"Garoua 2","sexe":"F","age":30,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":49,"region":"Ouest","district":"Bafoussam","sexe":"F","age":29,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":49,"region":"Adamaoua","district":"Ngaoundere Urbain","sexe":"M","age":22,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":49,"region":"Centre","district":"Biyem-Assi","sexe":"F","age":30,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":49,"region":"Centre","district":"Cite Verte","sexe":"F","age":24,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":49,"region":"Ouest","district":"Bafoussam","sexe":"F","age":3,"preleve":true,"positif":true,"germe":"S. pneumoniae","deces":false},{"se":50,"region":"Littoral","district":"Edea","sexe":"F","age":64,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":50,"region":"Centre","district":"Bafia","sexe":"F","age":57,"preleve":false,"positif":false,"germe":null,"deces":false},{"se":50,"region":"Ouest","district":"Bafoussam","sexe":"F","age":19,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":50,"region":"Nord","district":"Garoua 1","sexe":"M","age":55,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":50,"region":"Nord","district":"Garoua 1","sexe":"F","age":6,"preleve":true,"positif":false,"germe":null,"deces":false},{"se":50,"region":"Nord","district":"Garoua 1","sexe":"F","age":3,"preleve":true,"positif":true,"germe":"H. influenzae b","deces":false}]}</script>
+
+<!-- =====================================================================
+     PARTIE 4 : LE PROGRAMME (JavaScript)
+     ===================================================================== -->
+<script>
+// ---------------------------------------------------------------------
+// 0. Les traductions : une clé = un texte en français et en anglais.
+//    Pour ajouter un texte : une ligne ici + data-t="cle" dans le HTML.
+//    Les textes qui contiennent des chiffres sont des fonctions.
+// ---------------------------------------------------------------------
+const TEXTES = {
+  fr: {
+    titre: "Méningite – situation épidémiologique",
+    sous_titre: "CCOUSP/SDLEP · données fictives de démonstration",
+    onglet_synthese: "Vue d'ensemble", onglet_districts: "Districts", onglet_labo: "Laboratoire", onglet_apropos: "À propos",
+    f_debut: "De la semaine", f_fin: "À la semaine", f_region: "Région", f_sexe: "Sexe",
+    toutes: "Toutes", tous: "Tous", feminin: "Féminin", masculin: "Masculin",
+    kpi_cas: "Cas suspects", kpi_deces: "Décès", kpi_letalite: "Létalité",
+    kpi_positivite: "Taux de positivité (positifs / LCR prélevés)",
+    titre_courbe: "Courbe épidémique", titre_ages: "Cas par classe d'âge",
+    titre_districts: "Cas par district (cliquer sur une ligne)",
+    col_region: "Région", col_district: "District", col_cas: "Cas",
+    col_preleves: "Prélevés", col_pct_preleves: "% prélevés", col_positifs: "Positifs", col_positivite: "Positivité",
+    lcr_preleves: "LCR prélevés", lcr_positifs: "LCR positifs", taux_positivite: "Taux de positivité",
+    titre_germes: "Germes identifiés", titre_labo_regions: "Prélèvement et positivité par région",
+    titre_apropos: "Définitions et sources",
+    def_cas: "<b>Cas suspect</b> : tout cas notifié selon la définition de cas de la méningite du guide SIMR.",
+    def_letalite: "<b>Létalité</b> : décès / cas suspects × 100.",
+    def_positivite: "<b>Taux de positivité</b> : LCR positifs à la culture / LCR prélevés × 100.",
+    source: "Source : liste linéaire (données fictives de démonstration). Mise à jour : 28/12/2026.",
+    note_filtres: "Les filtres en haut de page s'appliquent à toutes les pages.",
+    pied: "Données fictives générées pour la formation.",
+    semaine: "SE", classes_age: ["< 5 ans", "5-14 ans", "15-29 ans", "30 ans et +"],
+    aucun_cas: "Aucun cas pour ces critères.", aucun_positif: "Aucun LCR positif.", aucun_germe: "aucun",
+    titre_detail: "Détail du district", choisir_district: "Sélectionner un district dans le tableau.",
+    bulle: (s, c, d) => `SE ${s} : ${c} cas, ${d} décès`,
+    detail: (d, lt, age, fem, prel, pos, germes) =>
+      `<p><b>${d.cas}</b> cas suspects, <b>${d.deces}</b> décès (létalité ${lt}).</p>
+       <p>Âge médian : <b>${age} ans</b> · femmes : <b>${fem}</b>.</p>
+       <p>LCR prélevés : <b>${prel}</b>, positifs : <b>${pos}</b>.</p>
+       <p>Germes identifiés : ${germes}.</p>`,
+    germes: {"Autre germe": "Autre germe", "Non précisé": "Non précisé"},
+    regions: {}                                     // en français : les noms des données
+  },
+  en: {
+    titre: "Meningitis – epidemiological situation",
+    sous_titre: "PHEOC/SDLEP · dummy data for demonstration",
+    onglet_synthese: "Overview", onglet_districts: "Districts", onglet_labo: "Laboratory", onglet_apropos: "About",
+    f_debut: "From week", f_fin: "To week", f_region: "Region", f_sexe: "Sex",
+    toutes: "All", tous: "All", feminin: "Female", masculin: "Male",
+    kpi_cas: "Suspected cases", kpi_deces: "Deaths", kpi_letalite: "Case fatality rate",
+    kpi_positivite: "Positivity rate (positive / CSF collected)",
+    titre_courbe: "Epidemic curve", titre_ages: "Cases by age group",
+    titre_districts: "Cases by district (click on a row)",
+    col_region: "Region", col_district: "District", col_cas: "Cases",
+    col_preleves: "Collected", col_pct_preleves: "% collected", col_positifs: "Positive", col_positivite: "Positivity",
+    lcr_preleves: "CSF samples collected", lcr_positifs: "Positive CSF samples", taux_positivite: "Positivity rate",
+    titre_germes: "Pathogens identified", titre_labo_regions: "Sample collection and positivity by region",
+    titre_apropos: "Definitions and sources",
+    def_cas: "<b>Suspected case</b>: any case reported according to the meningitis case definition of the IDSR guidelines.",
+    def_letalite: "<b>Case fatality rate</b>: deaths / suspected cases × 100.",
+    def_positivite: "<b>Positivity rate</b>: culture-positive CSF samples / CSF samples collected × 100.",
+    source: "Source: line list (dummy data for demonstration). Last update: 28/12/2026.",
+    note_filtres: "The filters at the top apply to all pages.",
+    pied: "Dummy data generated for training purposes.",
+    semaine: "W", classes_age: ["< 5 years", "5-14 years", "15-29 years", "30 years +"],
+    aucun_cas: "No cases for these criteria.", aucun_positif: "No positive CSF sample.", aucun_germe: "none",
+    titre_detail: "District details", choisir_district: "Select a district in the table.",
+    bulle: (s, c, d) => `Week ${s}: ${c} cases, ${d} deaths`,
+    detail: (d, lt, age, fem, prel, pos, germes) =>
+      `<p><b>${d.cas}</b> suspected cases, <b>${d.deces}</b> deaths (CFR ${lt}).</p>
+       <p>Median age: <b>${age} years</b> · female: <b>${fem}</b>.</p>
+       <p>CSF collected: <b>${prel}</b>, positive: <b>${pos}</b>.</p>
+       <p>Pathogens identified: ${germes}.</p>`,
+    germes: {"Autre germe": "Other pathogen", "Non précisé": "Not specified"},
+    regions: {"Est": "East", "Extreme-Nord": "Far North", "Nord": "North", "Nord-Ouest": "North-West",
+              "Ouest": "West", "Sud": "South", "Sud-Ouest": "South-West", "Adamaoua": "Adamawa"}
+  }
+};
+
+// Langue courante : mémorisée dans le navigateur, français par défaut
+let langue = "fr";
+try { langue = localStorage.getItem("langue_dashboard") || "fr"; } catch (e) {}
+const t = cle => TEXTES[langue][cle];
+
+// 1. Lire les données et préparer les outils de mise en forme
+const D = JSON.parse(document.getElementById("donnees").textContent);
+const $ = id => document.getElementById(id);
+const nb = v => v.toLocaleString(langue === "fr" ? "fr-FR" : "en-GB");     // 1 234 / 1,234
+const pct = (a, b) => {
+  if (!b) return "–";
+  const v = (100 * a / b).toFixed(1);
+  return langue === "fr" ? v.replace(".", ",") + " %" : v + "%";            // 4,0 % / 4.0%
+};
+const nomGerme = g => t("germes")[g] || g;
+const nomRegion = r => t("regions")[r] || r;          // le nom affiché ; la valeur du filtre reste en français
+
+// 2. Traduire tous les textes fixes de la page (balises data-t)
+function traduire() {
+  document.documentElement.lang = langue;
+  document.querySelectorAll("[data-t]").forEach(el => { el.innerHTML = t(el.dataset.t); });
+  document.querySelectorAll(".lang button").forEach(b => b.classList.toggle("on", b.dataset.lang === langue));
+  document.title = t("titre");
+  // les semaines dans les listes déroulantes (SE 01 / W 01)
+  ["f_debut", "f_fin"].forEach(id => [...$(id).options].forEach(o => o.text = t("semaine") + " " + String(o.value).padStart(2, "0")));
+  [...$("f_region").options].forEach(o => { if (o.value) o.text = nomRegion(o.value); });
+}
+function changerLangue(l) {
+  langue = l;
+  try { localStorage.setItem("langue_dashboard", l); } catch (e) {}
+  traduire(); afficher();
+}
+document.querySelectorAll(".lang button").forEach(b => b.onclick = () => changerLangue(b.dataset.lang));
+
+// 3. Remplir les listes déroulantes à partir des données
+D.semaines.forEach(s => { $("f_debut").add(new Option(s, s)); $("f_fin").add(new Option(s, s)); });
+$("f_fin").value = D.semaines[D.semaines.length - 1];
+D.regions.forEach(r => $("f_region").add(new Option(r, r)));
+
+// 4. Garder seulement les cas qui correspondent aux filtres
+function filtrer() {
+  const debut = +$("f_debut").value, fin = +$("f_fin").value;
+  const region = $("f_region").value, sexe = $("f_sexe").value;
+  return D.cas.filter(c => c.se >= debut && c.se <= fin
+                        && (!region || c.region === region)
+                        && (!sexe || c.sexe === sexe));
+}
+
+// 5. Tout recalculer et redessiner
+function afficher() {
+  const L = filtrer();
+  const deces = L.filter(c => c.deces).length;
+  $("k_cas").textContent = nb(L.length);
+  $("k_deces").textContent = nb(deces);
+  $("k_letalite").textContent = pct(deces, L.length);
+  $("k_positivite").textContent = pct(L.filter(c => c.positif).length, L.filter(c => c.preleve).length);
+  courbe(L); tableau(L); ages(L); labo(L);
+}
+
+// 6. Courbe épidémique (SVG)
+function courbe(L) {
+  const debut = +$("f_debut").value, fin = +$("f_fin").value;
+  const sem = D.semaines.filter(s => s >= debut && s <= fin);
+  const cas = sem.map(s => L.filter(c => c.se === s).length);
+  const dec = sem.map(s => L.filter(c => c.se === s && c.deces).length);
+  const W = 1300, H = 200, g = 34, b = 22;
+  const max = Math.max(1, ...cas), larg = (W - g - 10) / Math.max(1, sem.length);
+  const X = i => g + i * larg, Y = v => H - b - v / max * (H - b - 10);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">`;
+  [0, .5, 1].forEach(f => {
+    const v = Math.round(max * f);
+    svg += `<line x1="${g}" x2="${W - 10}" y1="${Y(v)}" y2="${Y(v)}" stroke="#f1f2f4"/>
+            <text x="${g - 6}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="#6b7280">${v}</text>`;
+  });
+  sem.forEach((s, i) => {
+    svg += `<rect x="${X(i) + 1}" y="${Y(cas[i])}" width="${larg - 2}" height="${H - b - Y(cas[i])}" fill="#2E7D32">
+              <title>${t("bulle")(s, cas[i], dec[i])}</title></rect>`;
+    if (sem.length <= 26 || i % 2 === 0)
+      svg += `<text x="${X(i) + larg / 2}" y="${H - 6}" font-size="10" text-anchor="middle" fill="#6b7280">${s}</text>`;
+  });
+  svg += `<polyline points="${sem.map((s, i) => `${X(i) + larg / 2},${Y(dec[i])}`).join(" ")}" fill="none" stroke="#C62828" stroke-width="2"/></svg>`;
+  $("courbe").innerHTML = svg;
+}
+
+// 7. Tableau par district, cliquable
+let districtChoisi = null;
+function tableau(L) {
+  const groupes = {};
+  L.forEach(c => {
+    const cle = c.region + "|" + c.district;
+    groupes[cle] = groupes[cle] || {region: c.region, district: c.district, cas: 0, deces: 0};
+    groupes[cle].cas++; if (c.deces) groupes[cle].deces++;
+  });
+  const lignes = Object.values(groupes).sort((a, b) => b.cas - a.cas);
+  $("tableau").innerHTML = lignes.map((d, i) =>
+    `<tr class="row" data-i="${i}"><td>${nomRegion(d.region)}</td><td>${d.district}</td>
+     <td class="n">${nb(d.cas)}</td><td class="n">${nb(d.deces)}</td><td class="n">${pct(d.deces, d.cas)}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="mut">${t("aucun_cas")}</td></tr>`;
+  const rows = [...document.querySelectorAll("#tableau tr.row")];
+  rows.forEach(tr => tr.onclick = () => choisir(tr));
+  function choisir(tr) {
+    rows.forEach(x => x.classList.remove("sel")); tr.classList.add("sel");
+    districtChoisi = lignes[+tr.dataset.i].district;
+    detail(lignes[+tr.dataset.i], L);
+  }
+  // garder le même district sélectionné après un changement de langue ou de filtre
+  const k = Math.max(0, lignes.findIndex(d => d.district === districtChoisi));
+  if (rows.length) choisir(rows[k]);
+  else $("detail").innerHTML = `<h2>${t("titre_detail")}</h2><p class="mut">${t("choisir_district")}</p>`;
+}
+
+// 8. Panneau de détail
+function detail(d, L) {
+  const cas = L.filter(c => c.district === d.district);
+  const germes = {};
+  cas.filter(c => c.germe).forEach(c => germes[c.germe] = (germes[c.germe] || 0) + 1);
+  const age = cas.map(c => c.age).sort((a, b) => a - b);
+  const mediane = age.length ? age[Math.floor(age.length / 2)] : "–";
+  const listeGermes = Object.entries(germes).map(([g, n]) => `<b>${nomGerme(g)}</b> (${n})`).join(", ") || t("aucun_germe");
+  $("detail").innerHTML = `<h2>${d.district} (${nomRegion(d.region)})</h2>` +
+    t("detail")(d, pct(d.deces, d.cas), mediane, pct(cas.filter(c => c.sexe === "F").length, cas.length),
+                cas.filter(c => c.preleve).length, cas.filter(c => c.positif).length, listeGermes);
+}
+
+// 9. Barres horizontales par classe d'âge
+function ages(L) {
+  const classes = t("classes_age");
+  const classe = a => a < 5 ? 0 : a < 15 ? 1 : a < 30 ? 2 : 3;
+  const n = classes.map((_, k) => L.filter(c => classe(c.age) === k).length);
+  const max = Math.max(1, ...n), W = 700, h = 26;
+  let svg = `<svg viewBox="0 0 ${W} ${classes.length * h + 6}" width="100%" style="max-width:700px">`;
+  classes.forEach((cl, k) => {
+    const w = n[k] / max * (W - 200);
+    svg += `<text x="90" y="${k * h + 18}" font-size="12" text-anchor="end">${cl}</text>
+            <rect x="100" y="${k * h + 5}" width="${w}" height="${h - 9}" fill="#1f4e79" rx="2"/>
+            <text x="${106 + w}" y="${k * h + 18}" font-size="12" fill="#374151">${nb(n[k])} (${pct(n[k], L.length)})</text>`;
+  });
+  $("ages").innerHTML = svg + "</svg>";
+}
+
+// 10. Page Laboratoire
+function labo(L) {
+  const prel = L.filter(c => c.preleve), pos = L.filter(c => c.positif);
+  $("l_preleves").textContent = nb(prel.length);
+  $("l_positifs").textContent = nb(pos.length);
+  $("l_taux").textContent = pct(pos.length, prel.length);
+  const germes = {};
+  pos.forEach(c => { const g = c.germe || "Non précisé"; germes[g] = (germes[g] || 0) + 1; });
+  const liste = Object.entries(germes).sort((a, b) => b[1] - a[1]);
+  const max = Math.max(1, ...liste.map(x => x[1])), W = 600, h = 28;
+  let svg = `<svg viewBox="0 0 ${W} ${Math.max(1, liste.length) * h + 6}" width="100%">`;
+  liste.forEach(([g, n], k) => {
+    const w = n / max * (W - 260);
+    svg += `<text x="170" y="${k * h + 19}" font-size="12" text-anchor="end">${nomGerme(g)}</text>
+            <rect x="180" y="${k * h + 6}" width="${w}" height="${h - 10}" fill="#C62828" rx="2"/>
+            <text x="${186 + w}" y="${k * h + 19}" font-size="12">${nb(n)} (${pct(n, pos.length)})</text>`;
+  });
+  $("germes").innerHTML = liste.length ? svg + "</svg>" : `<p class="mut">${t("aucun_positif")}</p>`;
+  $("labo_regions").innerHTML = D.regions.map(r => {
+    const c = L.filter(x => x.region === r), p = c.filter(x => x.preleve), q = c.filter(x => x.positif);
+    return c.length ? `<tr><td>${nomRegion(r)}</td><td class="n">${nb(c.length)}</td><td class="n">${nb(p.length)}</td>
+      <td class="n">${pct(p.length, c.length)}</td><td class="n">${nb(q.length)}</td><td class="n">${pct(q.length, p.length)}</td></tr>` : "";
+  }).join("");
+}
+
+// 11. Navigation entre les pages
+function montrerPage(id) {
+  if (!$(id)) id = "synthese";
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === id));
+  document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("on", b.dataset.page === id));
+  history.replaceState(null, "", "#" + id);
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => montrerPage(b.dataset.page));
+
+// 12. Démarrage : langue, page demandée, filtres, premier affichage
+["f_debut", "f_fin", "f_region", "f_sexe"].forEach(id => $(id).onchange = afficher);
+traduire();
+montrerPage(location.hash.slice(1) || "synthese");
+afficher();
+</script>
+</body>
+</html>
